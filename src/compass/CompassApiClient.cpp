@@ -100,115 +100,109 @@ void ApiClient::handleNetworkError(QNetworkReply *reply, const QString &method)
     }
 }
 
-// ── Аутентификация ──
+// ── Аутентификация (onpremiseweb) ──
 
 void ApiClient::startAuth()
 {
-    QString url = pivotUrl() + "/start/";
+    QString url = pivotUrl() + "/pivot/api/onpremiseweb/global/start/";
     QUrlQuery params;
 
     QNetworkReply *reply = postRequest(url, params, "None");
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            emit startAuthFinished(false, QString());
+            emit startAuthFinished(false, QJsonObject());
             return;
         }
         QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         QJsonObject root = doc.object();
 
-        if (root.contains("actions")) {
-            processActions(root["actions"].toArray());
-        }
-
-        emit startAuthFinished(true, m_tokens.pivotToken);
+        bool ok = (root["status"].toString() == "ok");
+        QJsonObject response = root["response"].toObject();
+        emit startAuthFinished(ok, response);
     });
 }
 
-void ApiClient::beginMailAuth(const QString &mail)
+void ApiClient::beginMailAuth(const QString &mail, const QString &joinLink)
 {
-    // Начало аутентификации по почте для существующего пользователя
-    // Отправляет 6-значный код подтверждения на почту
-    QString url = pivotUrl() + "/pivot/api/v2/auth/mail/begin";
+    // Инициация аутентификации по почте — возвращает auth_key и stage=entering_password
+    QString url = pivotUrl() + "/pivot/api/onpremiseweb/auth/mail/begin/";
     QUrlQuery params;
     params.addQueryItem("mail", mail);
+    if (!joinLink.isEmpty()) {
+        params.addQueryItem("join_link", joinLink);
+    }
 
-    QNetworkReply *reply = postRequest(url, params, m_tokens.pivotToken);
+    QNetworkReply *reply = postRequest(url, params, "None");
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         QJsonObject root = doc.object();
 
-        if (root.contains("actions")) {
-            processActions(root["actions"].toArray());
-        }
-
         bool ok = (root["status"].toString() == "ok");
-        QString authKey = root["response"].toObject()["auth_key"].toString();
-        emit mailAuthBegun(ok, authKey);
+        QJsonObject response = root["response"].toObject();
+        QJsonObject authInfo = response["auth_info"].toObject();
+        QString authKey = authInfo["auth_key"].toString();
+        emit mailAuthBegun(ok, authKey, authInfo);
     });
 }
 
-void ApiClient::beginMailRegister(const QString &mail, const QString &password, const QString &joinLinkHash)
+void ApiClient::confirmFullAuthPassword(const QString &authKey, const QString &password)
 {
-    // Регистрация нового пользователя: почта + пароль + ссылка-приглашение
-    // Отправляет 6-значный код подтверждения на почту
-    QString url = pivotUrl() + "/pivot/api/v2/auth/mail/begin";
+    // Подтверждение паролем — переводит stage в entering_code
+    QString url = pivotUrl() + "/pivot/api/onpremiseweb/auth/mail/confirmFullAuthPassword/";
     QUrlQuery params;
-    params.addQueryItem("mail", mail);
+    params.addQueryItem("auth_key", authKey);
     params.addQueryItem("password", password);
-    params.addQueryItem("join_link", QStringLiteral("https://%1/join/%2/").arg(m_domain, joinLinkHash));
 
-    QNetworkReply *reply = postRequest(url, params, m_tokens.pivotToken);
+    QNetworkReply *reply = postRequest(url, params, "None");
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         QJsonObject root = doc.object();
 
-        if (root.contains("actions")) {
-            processActions(root["actions"].toArray());
-        }
-
         bool ok = (root["status"].toString() == "ok");
-        QString authKey = root["response"].toObject()["auth_key"].toString();
-        emit mailRegisterBegun(ok, authKey);
+        QJsonObject response = root["response"].toObject();
+        QJsonObject authInfo = response["auth_info"].toObject();
+        QString newAuthKey = authInfo["auth_key"].toString();
+        emit fullAuthPasswordConfirmed(ok, newAuthKey, authInfo);
     });
 }
 
-void ApiClient::confirmMailCode(const QString &authKey, const QString &code)
+void ApiClient::confirmFullAuthCode(const QString &authKey, const QString &code,
+                                     const QString &joinLinkUniq)
 {
-    // Подтверждение 6-значного кода, отправленного на почту
-    QString url = pivotUrl() + "/pivot/api/v2/auth/mail/confirm";
+    // Подтверждение кодом из почты — возвращает authentication_token
+    QString url = pivotUrl() + "/pivot/api/onpremiseweb/auth/mail/confirmFullAuthCode/";
     QUrlQuery params;
     params.addQueryItem("auth_key", authKey);
     params.addQueryItem("code", code);
+    if (!joinLinkUniq.isEmpty()) {
+        params.addQueryItem("join_link_uniq", joinLinkUniq);
+    }
 
-    QNetworkReply *reply = postRequest(url, params, m_tokens.pivotToken);
+    QNetworkReply *reply = postRequest(url, params, "None");
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         QJsonObject root = doc.object();
 
-        if (root.contains("actions")) {
-            processActions(root["actions"].toArray());
-        }
-
         bool ok = (root["status"].toString() == "ok");
         QJsonObject response = root["response"].toObject();
-        // need_fill_profile=1 означает, что пользователь новый и нужно задать имя
-        bool needProfile = response["need_fill_profile"].toInt() == 1;
-
-        emit mailCodeConfirmed(ok, needProfile, response);
+        QString authToken = response["authentication_token"].toString();
+        bool needFillProfile = response["need_fill_profile"].toInt() == 1;
+        emit fullAuthCodeConfirmed(ok, authToken, needFillProfile, response);
     });
 }
 
-void ApiClient::loginWithMailPassword(const QString &mail, const QString &password)
+void ApiClient::generateToken(int loginType)
 {
-    // Вход существующего пользователя по почте и паролю
-    QString url = pivotUrl() + "/pivot/api/v2/auth/mail/login";
+    // Генерация токена для аутентификации в приложение
+    QString url = pivotUrl() + "/pivot/api/onpremiseweb/auth/generateToken/";
     QUrlQuery params;
-    params.addQueryItem("mail", mail);
-    params.addQueryItem("password", password);
+    if (loginType > 0) {
+        params.addQueryItem("login_type", QString::number(loginType));
+    }
 
     QNetworkReply *reply = postRequest(url, params, m_tokens.pivotToken);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -216,13 +210,11 @@ void ApiClient::loginWithMailPassword(const QString &mail, const QString &passwo
         QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         QJsonObject root = doc.object();
 
-        if (root.contains("actions")) {
-            processActions(root["actions"].toArray());
-        }
-
         bool ok = (root["status"].toString() == "ok");
         QJsonObject response = root["response"].toObject();
-        emit mailLoginFinished(ok, response);
+        QString authToken = response["authentication_token"].toString();
+        qint64 expiresAt = response["expires_at"].toVariant().toLongLong();
+        emit tokenGenerated(ok, authToken, expiresAt);
     });
 }
 

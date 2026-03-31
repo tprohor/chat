@@ -173,6 +173,8 @@ ChatWidget::ChatWidget(const QString &domain, const QString &inviteHash, QWidget
     setupUi();
 
     // API signals — post-auth flow
+    connect(m_api, &ApiClient::tokenGenerated,
+            this, &ChatWidget::onTokenGenerated);
     connect(m_api, &ApiClient::inviteLinkAccepted,
             this, &ChatWidget::onInviteLinkAccepted);
     connect(m_api, &ApiClient::companyListReceived,
@@ -479,7 +481,26 @@ void ChatWidget::initialize()
 void ChatWidget::onAuthCompleted()
 {
     setStatus(Authenticating);
-    // Auth widget завершил работу — переходим к вступлению в пространство
+    // Auth widget завершил работу — генерируем токен для приложения
+    m_api->generateToken();
+}
+
+void ChatWidget::onTokenGenerated(bool success, const QString &authToken, qint64 expiresAt)
+{
+    Q_UNUSED(expiresAt)
+    if (!success || authToken.isEmpty()) {
+        setStatus(Error);
+        showStatusMessage("Ошибка генерации токена");
+        emit errorOccurred("Ошибка генерации токена авторизации");
+        return;
+    }
+
+    // Сохраняем токен как pivot-токен для дальнейших запросов
+    AuthTokens tokens = m_api->tokens();
+    tokens.pivotToken = authToken;
+    m_api->setTokens(tokens);
+
+    // Переходим к вступлению в пространство
     joinCompanyFlow();
 }
 

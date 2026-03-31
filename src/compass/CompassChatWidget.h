@@ -93,7 +93,8 @@ private slots:
     void onAuthCompleted();
     void onAuthError(const QString &message);
 
-    // Post-auth flow: join company
+    // Post-auth flow: generate token, join company
+    void onTokenGenerated(bool success, const QString &authToken, qint64 expiresAt);
     void onInviteLinkAccepted(bool success, const QJsonObject &response);
     void onCompanyListReceived(bool success, const QJsonArray &companies);
     void onCompanySessionTokenReceived(bool success, const QString &sessionToken);

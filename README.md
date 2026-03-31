@@ -11,28 +11,33 @@ src/compass/
   CompassWebSocket.h/.cpp         — WebSocket-клиент (real-time сообщения)
   CompassSession.h/.cpp           — Сохранение/загрузка сессии и credentials через QSettings
   CompassFileManager.h/.cpp       — Загрузка/скачивание файлов (2-шаговый процесс)
-  CompassAuthWidget.h/.cpp        — Виджет аутентификации (логин/регистрация/код/профиль)
+  CompassAuthWidget.h/.cpp        — Виджет аутентификации (почта/пароль/код/профиль)
   CompassChatWidget.h/.cpp        — Основной UI-виджет чата
 ```
 
 ## Что реализовано
 
-**Аутентификация (логин / регистрация):**
+**Аутентификация через почту (onpremiseweb):**
 
-Два режима входа:
-1. **Вход** — пользователь вводит email и пароль существующей учётной записи
-2. **Регистрация** — пользователь вводит email, пароль, подтверждение пароля. На почту приходит 6-значный код подтверждения. После подтверждения кода пользователь указывает имя (профиль). Регистрация привязана к пригласительной ссылке `https://compass.stratasolutions.ru/join/uCPHD76v/`
+Единый поэтапный flow: ввод почты → пароль → код подтверждения → (профиль для новых пользователей).
+
+Этапы аутентификации:
+1. **Email** — пользователь вводит электронную почту
+2. **Пароль** — пользователь вводит пароль от учётной записи
+3. **Код** — на почту приходит 6-значный код подтверждения, пользователь вводит его
+4. **Профиль** (опционально) — если `need_fill_profile=1`, пользователь указывает имя
 
 Последовательность API-вызовов:
-1. `POST /start/` — получение pivot-токена
-2. `POST /pivot/api/v2/auth/mail/login` — вход по email+пароль (для существующих)
-3. `POST /pivot/api/v2/auth/mail/begin` — начало регистрации (email+пароль+join_link), отправка кода на почту
-4. `POST /pivot/api/v2/auth/mail/confirm` — подтверждение 6-значного кода
-5. `POST /pivot/api/v1/auth/setProfile` — установка имени при регистрации
-6. `POST /pivot/api/v2/joinlink/accept` — вступление в пространство
-7. `POST /pivot/api/v1/company/getList` — список пространств
-8. `POST /pivot/api/v1/pivot/security/getUserCompanySessionToken` — токен пространства
-9. `POST /d1/{id}/api/v1/auth/tryLogin` — вход в пространство
+1. `POST /pivot/api/onpremiseweb/global/start/` — проверка статуса авторизации
+2. `POST /pivot/api/onpremiseweb/auth/mail/begin/` — инициация аутентификации по почте (stage → `entering_password`)
+3. `POST /pivot/api/onpremiseweb/auth/mail/confirmFullAuthPassword/` — подтверждение паролем (stage → `entering_code`)
+4. `POST /pivot/api/onpremiseweb/auth/mail/confirmFullAuthCode/` — подтверждение кодом из почты, получение `authentication_token`
+5. `POST /pivot/api/onpremiseweb/auth/generateToken/` — генерация токена для приложения
+6. `POST /pivot/api/v1/auth/setProfile` — установка имени (при необходимости)
+7. `POST /pivot/api/v2/joinlink/accept` — вступление в пространство
+8. `POST /pivot/api/v1/company/getList` — список пространств
+9. `POST /pivot/api/v1/pivot/security/getUserCompanySessionToken` — токен пространства
+10. `POST /d1/{id}/api/v1/auth/tryLogin` — вход в пространство
 
 **Сессия:**
 - Токены (pivot + company) сохраняются в `QSettings` и восстанавливаются при повторном запуске
@@ -62,9 +67,9 @@ src/compass/
 **UI:**
 
 *Экраны аутентификации:*
-- Форма входа: email, пароль, кнопка "Войти", ссылка на регистрацию
-- Форма регистрации: email, пароль, подтверждение пароля, кнопка "Зарегистрироваться", ссылка на вход
-- Экран кода: поле для 6-значного кода, информация о почте, кнопка "Подтвердить"
+- Экран почты: поле email, кнопка "Продолжить"
+- Экран пароля: поле пароля, информация о почте, кнопка "Подтвердить", ссылка "Назад"
+- Экран кода: поле для 6-значного кода, информация о почте, кнопка "Подтвердить", ссылка "Назад"
 - Экран профиля: поле для имени, кнопка "Продолжить"
 
 *Экран чата:*

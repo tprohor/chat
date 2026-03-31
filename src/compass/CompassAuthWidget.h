@@ -15,7 +15,8 @@
 
 namespace Compass {
 
-/// Виджет аутентификации: логин / регистрация / подтверждение кода / ввод имени.
+/// Виджет аутентификации: ввод почты → пароль → код подтверждения → (профиль).
+/// Реализует flow onpremiseweb: begin → confirmFullAuthPassword → confirmFullAuthCode.
 /// Встраивается в ChatWidget и отображается до авторизации пользователя.
 class AuthWidget : public QWidget
 {
@@ -24,11 +25,11 @@ public:
     explicit AuthWidget(ApiClient *api, Session *session,
                         const QString &inviteHash, QWidget *parent = nullptr);
 
-    /// Показать нужный экран
-    enum Screen { LoginScreen, RegisterScreen, CodeScreen, ProfileScreen };
+    /// Экраны аутентификации
+    enum Screen { EmailScreen, PasswordScreen, CodeScreen, ProfileScreen };
     void showScreen(Screen screen);
 
-    /// Запустить процесс (проверить сохранённые credentials)
+    /// Запустить процесс (вызвать start)
     void start();
 
 signals:
@@ -42,25 +43,24 @@ signals:
     void statusMessage(const QString &message);
 
 private slots:
-    void onLoginClicked();
-    void onRegisterClicked();
+    void onEmailSubmitClicked();
+    void onPasswordSubmitClicked();
     void onConfirmCodeClicked();
     void onSetProfileClicked();
-    void onSwitchToRegister();
-    void onSwitchToLogin();
-    void onBackToLogin();
+    void onBackToEmail();
 
     // API ответы
-    void onStartAuthFinished(bool success, const QString &pivotToken);
-    void onMailLoginFinished(bool success, const QJsonObject &response);
-    void onMailRegisterBegun(bool success, const QString &authKey);
-    void onMailCodeConfirmed(bool success, bool needProfile, const QJsonObject &response);
+    void onStartAuthFinished(bool success, const QJsonObject &response);
+    void onMailAuthBegun(bool success, const QString &authKey, const QJsonObject &authInfo);
+    void onFullAuthPasswordConfirmed(bool success, const QString &authKey, const QJsonObject &authInfo);
+    void onFullAuthCodeConfirmed(bool success, const QString &authToken,
+                                  bool needFillProfile, const QJsonObject &response);
     void onProfileSet(bool success);
 
 private:
     void setupUi();
-    QWidget *createLoginPage();
-    QWidget *createRegisterPage();
+    QWidget *createEmailPage();
+    QWidget *createPasswordPage();
     QWidget *createCodePage();
     QWidget *createProfilePage();
 
@@ -70,23 +70,21 @@ private:
     Session *m_session;
     QString m_inviteHash;
     QString m_authKey;
-    bool m_isRegistration = false;
+    QString m_authToken;      // authentication_token из confirmFullAuthCode
 
     // UI
     QStackedWidget *m_stack;
 
-    // Login page
-    QLineEdit *m_loginEmail;
-    QLineEdit *m_loginPassword;
-    QPushButton *m_loginButton;
-    QLabel *m_loginError;
+    // Email page
+    QLineEdit *m_emailInput;
+    QPushButton *m_emailButton;
+    QLabel *m_emailError;
 
-    // Register page
-    QLineEdit *m_regEmail;
-    QLineEdit *m_regPassword;
-    QLineEdit *m_regPasswordConfirm;
-    QPushButton *m_regButton;
-    QLabel *m_regError;
+    // Password page
+    QLineEdit *m_passwordInput;
+    QPushButton *m_passwordButton;
+    QLabel *m_passwordInfo;
+    QLabel *m_passwordError;
 
     // Code page
     QLineEdit *m_codeInput;

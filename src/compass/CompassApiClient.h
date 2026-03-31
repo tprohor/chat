@@ -30,24 +30,25 @@ public:
     const AuthTokens &tokens() const { return m_tokens; }
     void setTokens(const AuthTokens &tokens) { m_tokens = tokens; }
 
-    // ── Аутентификация ──
+    // ── Аутентификация (onpremiseweb) ──
 
-    /// 1. Начальный запрос — получить pivot-токен
+    /// 1. Начальный запрос — проверить статус авторизации
     void startAuth();
 
-    /// 2a. Начать аутентификацию по почте (логин существующего пользователя)
-    void beginMailAuth(const QString &mail);
+    /// 2. Инициация аутентификации по почте (возвращает auth_key, stage=entering_password)
+    void beginMailAuth(const QString &mail, const QString &joinLink = QString());
 
-    /// 2b. Начать регистрацию по почте через invite-ссылку
-    void beginMailRegister(const QString &mail, const QString &password, const QString &joinLinkHash);
+    /// 3. Подтверждение паролем (stage: entering_password → entering_code)
+    void confirmFullAuthPassword(const QString &authKey, const QString &password);
 
-    /// 3. Подтвердить 6-значный код из почты
-    void confirmMailCode(const QString &authKey, const QString &code);
+    /// 4. Подтверждение кодом из почты (возвращает authentication_token)
+    void confirmFullAuthCode(const QString &authKey, const QString &code,
+                             const QString &joinLinkUniq = QString());
 
-    /// 4. Ввести логин/пароль для существующего пользователя
-    void loginWithMailPassword(const QString &mail, const QString &password);
+    /// 5. Генерация токена для аутентификации в приложение
+    void generateToken(int loginType = 0);
 
-    /// 5. Установить профиль (имя) при регистрации
+    /// 6. Установить профиль (имя) при регистрации
     void setProfile(const QString &name);
 
     /// Принять приглашение по ссылке (для гостя)
@@ -134,12 +135,13 @@ public:
     void getCompanyWsConnection(int companyId);
 
 signals:
-    // Аутентификация
-    void startAuthFinished(bool success, const QString &pivotToken);
-    void mailAuthBegun(bool success, const QString &authKey);
-    void mailRegisterBegun(bool success, const QString &authKey);
-    void mailCodeConfirmed(bool success, bool needProfile, const QJsonObject &response);
-    void mailLoginFinished(bool success, const QJsonObject &response);
+    // Аутентификация (onpremiseweb)
+    void startAuthFinished(bool success, const QJsonObject &response);
+    void mailAuthBegun(bool success, const QString &authKey, const QJsonObject &authInfo);
+    void fullAuthPasswordConfirmed(bool success, const QString &authKey, const QJsonObject &authInfo);
+    void fullAuthCodeConfirmed(bool success, const QString &authToken,
+                               bool needFillProfile, const QJsonObject &response);
+    void tokenGenerated(bool success, const QString &authToken, qint64 expiresAt);
     void profileSet(bool success);
     void inviteLinkAccepted(bool success, const QJsonObject &response);
     void companyListReceived(bool success, const QJsonArray &companies);

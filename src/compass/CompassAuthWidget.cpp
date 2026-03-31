@@ -15,12 +15,12 @@ AuthWidget::AuthWidget(ApiClient *api, Session *session,
     // API сигналы
     connect(m_api, &ApiClient::startAuthFinished,
             this, &AuthWidget::onStartAuthFinished);
-    connect(m_api, &ApiClient::mailLoginFinished,
-            this, &AuthWidget::onMailLoginFinished);
-    connect(m_api, &ApiClient::mailRegisterBegun,
-            this, &AuthWidget::onMailRegisterBegun);
-    connect(m_api, &ApiClient::mailCodeConfirmed,
-            this, &AuthWidget::onMailCodeConfirmed);
+    connect(m_api, &ApiClient::mailAuthBegun,
+            this, &AuthWidget::onMailAuthBegun);
+    connect(m_api, &ApiClient::fullAuthPasswordConfirmed,
+            this, &AuthWidget::onFullAuthPasswordConfirmed);
+    connect(m_api, &ApiClient::fullAuthCodeConfirmed,
+            this, &AuthWidget::onFullAuthCodeConfirmed);
     connect(m_api, &ApiClient::profileSet,
             this, &AuthWidget::onProfileSet);
 }
@@ -31,15 +31,15 @@ void AuthWidget::setupUi()
     layout->setContentsMargins(0, 0, 0, 0);
 
     m_stack = new QStackedWidget(this);
-    m_stack->addWidget(createLoginPage());      // 0 = LoginScreen
-    m_stack->addWidget(createRegisterPage());    // 1 = RegisterScreen
+    m_stack->addWidget(createEmailPage());      // 0 = EmailScreen
+    m_stack->addWidget(createPasswordPage());    // 1 = PasswordScreen
     m_stack->addWidget(createCodePage());        // 2 = CodeScreen
     m_stack->addWidget(createProfilePage());     // 3 = ProfileScreen
 
     layout->addWidget(m_stack);
 }
 
-QWidget *AuthWidget::createLoginPage()
+QWidget *AuthWidget::createEmailPage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
@@ -51,117 +51,92 @@ QWidget *AuthWidget::createLoginPage()
     title->setAlignment(Qt::AlignCenter);
     layout->addWidget(title);
 
-    auto *subtitle = new QLabel("Войдите в учётную запись", page);
+    auto *subtitle = new QLabel("Введите вашу электронную почту", page);
     subtitle->setStyleSheet("font-size: 13px; color: #666;");
     subtitle->setAlignment(Qt::AlignCenter);
     layout->addWidget(subtitle);
     layout->addSpacing(16);
 
-    m_loginEmail = new QLineEdit(page);
-    m_loginEmail->setPlaceholderText("Электронная почта");
-    m_loginEmail->setStyleSheet(
+    m_emailInput = new QLineEdit(page);
+    m_emailInput->setPlaceholderText("Электронная почта");
+    m_emailInput->setStyleSheet(
         "QLineEdit { border: 1px solid #E0E0E0; border-radius: 8px; padding: 10px 12px;"
         "font-size: 13px; background: #FAFAFA; }"
         "QLineEdit:focus { border-color: #1976D2; }");
-    layout->addWidget(m_loginEmail);
+    layout->addWidget(m_emailInput);
 
-    m_loginPassword = new QLineEdit(page);
-    m_loginPassword->setPlaceholderText("Пароль");
-    m_loginPassword->setEchoMode(QLineEdit::Password);
-    m_loginPassword->setStyleSheet(m_loginEmail->styleSheet());
-    layout->addWidget(m_loginPassword);
+    m_emailError = new QLabel(page);
+    m_emailError->setStyleSheet("color: #F44336; font-size: 11px;");
+    m_emailError->setWordWrap(true);
+    m_emailError->hide();
+    layout->addWidget(m_emailError);
 
-    m_loginError = new QLabel(page);
-    m_loginError->setStyleSheet("color: #F44336; font-size: 11px;");
-    m_loginError->setWordWrap(true);
-    m_loginError->hide();
-    layout->addWidget(m_loginError);
-
-    m_loginButton = new QPushButton("Войти", page);
-    m_loginButton->setStyleSheet(
+    m_emailButton = new QPushButton("Продолжить", page);
+    m_emailButton->setStyleSheet(
         "QPushButton { background-color: #1976D2; color: white; border: none;"
         "border-radius: 8px; padding: 10px; font-size: 14px; font-weight: bold; }"
         "QPushButton:hover { background-color: #1565C0; }"
         "QPushButton:disabled { background-color: #BDBDBD; }");
-    connect(m_loginButton, &QPushButton::clicked, this, &AuthWidget::onLoginClicked);
-    layout->addWidget(m_loginButton);
+    connect(m_emailButton, &QPushButton::clicked, this, &AuthWidget::onEmailSubmitClicked);
+    layout->addWidget(m_emailButton);
 
     layout->addStretch();
-
-    auto *switchLabel = new QLabel(
-        "<a href='#' style='color: #1976D2; text-decoration: none;'>Нет учётной записи? Зарегистрироваться</a>",
-        page);
-    switchLabel->setAlignment(Qt::AlignCenter);
-    switchLabel->setStyleSheet("font-size: 12px;");
-    connect(switchLabel, &QLabel::linkActivated, this, &AuthWidget::onSwitchToRegister);
-    layout->addWidget(switchLabel);
 
     return page;
 }
 
-QWidget *AuthWidget::createRegisterPage()
+QWidget *AuthWidget::createPasswordPage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(24, 40, 24, 24);
     layout->setSpacing(12);
 
-    auto *title = new QLabel("Регистрация", page);
+    auto *title = new QLabel("Введите пароль", page);
     title->setStyleSheet("font-size: 20px; font-weight: bold; color: #1976D2;");
     title->setAlignment(Qt::AlignCenter);
     layout->addWidget(title);
 
-    auto *subtitle = new QLabel("Создайте учётную запись для чата поддержки", page);
-    subtitle->setStyleSheet("font-size: 13px; color: #666;");
-    subtitle->setAlignment(Qt::AlignCenter);
-    subtitle->setWordWrap(true);
-    layout->addWidget(subtitle);
+    m_passwordInfo = new QLabel("Введите пароль от вашей учётной записи", page);
+    m_passwordInfo->setStyleSheet("font-size: 13px; color: #666;");
+    m_passwordInfo->setAlignment(Qt::AlignCenter);
+    m_passwordInfo->setWordWrap(true);
+    layout->addWidget(m_passwordInfo);
     layout->addSpacing(16);
 
-    m_regEmail = new QLineEdit(page);
-    m_regEmail->setPlaceholderText("Электронная почта");
-    m_regEmail->setStyleSheet(
+    m_passwordInput = new QLineEdit(page);
+    m_passwordInput->setPlaceholderText("Пароль");
+    m_passwordInput->setEchoMode(QLineEdit::Password);
+    m_passwordInput->setStyleSheet(
         "QLineEdit { border: 1px solid #E0E0E0; border-radius: 8px; padding: 10px 12px;"
         "font-size: 13px; background: #FAFAFA; }"
         "QLineEdit:focus { border-color: #1976D2; }");
-    layout->addWidget(m_regEmail);
+    layout->addWidget(m_passwordInput);
 
-    m_regPassword = new QLineEdit(page);
-    m_regPassword->setPlaceholderText("Пароль");
-    m_regPassword->setEchoMode(QLineEdit::Password);
-    m_regPassword->setStyleSheet(m_regEmail->styleSheet());
-    layout->addWidget(m_regPassword);
+    m_passwordError = new QLabel(page);
+    m_passwordError->setStyleSheet("color: #F44336; font-size: 11px;");
+    m_passwordError->setWordWrap(true);
+    m_passwordError->hide();
+    layout->addWidget(m_passwordError);
 
-    m_regPasswordConfirm = new QLineEdit(page);
-    m_regPasswordConfirm->setPlaceholderText("Подтверждение пароля");
-    m_regPasswordConfirm->setEchoMode(QLineEdit::Password);
-    m_regPasswordConfirm->setStyleSheet(m_regEmail->styleSheet());
-    layout->addWidget(m_regPasswordConfirm);
-
-    m_regError = new QLabel(page);
-    m_regError->setStyleSheet("color: #F44336; font-size: 11px;");
-    m_regError->setWordWrap(true);
-    m_regError->hide();
-    layout->addWidget(m_regError);
-
-    m_regButton = new QPushButton("Зарегистрироваться", page);
-    m_regButton->setStyleSheet(
-        "QPushButton { background-color: #4CAF50; color: white; border: none;"
+    m_passwordButton = new QPushButton("Подтвердить", page);
+    m_passwordButton->setStyleSheet(
+        "QPushButton { background-color: #1976D2; color: white; border: none;"
         "border-radius: 8px; padding: 10px; font-size: 14px; font-weight: bold; }"
-        "QPushButton:hover { background-color: #43A047; }"
+        "QPushButton:hover { background-color: #1565C0; }"
         "QPushButton:disabled { background-color: #BDBDBD; }");
-    connect(m_regButton, &QPushButton::clicked, this, &AuthWidget::onRegisterClicked);
-    layout->addWidget(m_regButton);
+    connect(m_passwordButton, &QPushButton::clicked, this, &AuthWidget::onPasswordSubmitClicked);
+    layout->addWidget(m_passwordButton);
 
     layout->addStretch();
 
-    auto *switchLabel = new QLabel(
-        "<a href='#' style='color: #1976D2; text-decoration: none;'>Уже есть учётная запись? Войти</a>",
+    auto *backLabel = new QLabel(
+        "<a href='#' style='color: #1976D2; text-decoration: none;'>Назад</a>",
         page);
-    switchLabel->setAlignment(Qt::AlignCenter);
-    switchLabel->setStyleSheet("font-size: 12px;");
-    connect(switchLabel, &QLabel::linkActivated, this, &AuthWidget::onSwitchToLogin);
-    layout->addWidget(switchLabel);
+    backLabel->setAlignment(Qt::AlignCenter);
+    backLabel->setStyleSheet("font-size: 12px;");
+    connect(backLabel, &QLabel::linkActivated, this, &AuthWidget::onBackToEmail);
+    layout->addWidget(backLabel);
 
     return page;
 }
@@ -218,7 +193,7 @@ QWidget *AuthWidget::createCodePage()
         page);
     backLabel->setAlignment(Qt::AlignCenter);
     backLabel->setStyleSheet("font-size: 12px;");
-    connect(backLabel, &QLabel::linkActivated, this, &AuthWidget::onBackToLogin);
+    connect(backLabel, &QLabel::linkActivated, this, &AuthWidget::onBackToEmail);
     layout->addWidget(backLabel);
 
     return page;
@@ -284,57 +259,48 @@ void AuthWidget::start()
 
 // ── Обработчики кнопок ──
 
-void AuthWidget::onLoginClicked()
+void AuthWidget::onEmailSubmitClicked()
 {
-    QString email = m_loginEmail->text().trimmed();
-    QString password = m_loginPassword->text();
+    QString email = m_emailInput->text().trimmed();
 
-    if (email.isEmpty() || password.isEmpty()) {
-        m_loginError->setText("Заполните все поля");
-        m_loginError->show();
+    if (email.isEmpty()) {
+        m_emailError->setText("Введите электронную почту");
+        m_emailError->show();
         return;
     }
 
-    m_loginError->hide();
-    m_loginButton->setEnabled(false);
-    m_loginButton->setText("Входим...");
-    m_isRegistration = false;
+    m_emailError->hide();
+    m_emailButton->setEnabled(false);
+    m_emailButton->setText("Отправка...");
 
-    emit statusMessage("Авторизация...");
-    m_api->loginWithMailPassword(email, password);
+    emit statusMessage("Инициация аутентификации...");
+
+    // Формируем join_link если есть invite hash
+    QString joinLink;
+    if (!m_inviteHash.isEmpty()) {
+        joinLink = QStringLiteral("https://%1/join/%2/")
+                       .arg(m_api->domain(), m_inviteHash);
+    }
+
+    m_api->beginMailAuth(email, joinLink);
 }
 
-void AuthWidget::onRegisterClicked()
+void AuthWidget::onPasswordSubmitClicked()
 {
-    QString email = m_regEmail->text().trimmed();
-    QString password = m_regPassword->text();
-    QString confirm = m_regPasswordConfirm->text();
+    QString password = m_passwordInput->text();
 
-    if (email.isEmpty() || password.isEmpty() || confirm.isEmpty()) {
-        m_regError->setText("Заполните все поля");
-        m_regError->show();
+    if (password.isEmpty()) {
+        m_passwordError->setText("Введите пароль");
+        m_passwordError->show();
         return;
     }
 
-    if (password != confirm) {
-        m_regError->setText("Пароли не совпадают");
-        m_regError->show();
-        return;
-    }
+    m_passwordError->hide();
+    m_passwordButton->setEnabled(false);
+    m_passwordButton->setText("Проверка...");
 
-    if (password.length() < 6) {
-        m_regError->setText("Пароль должен быть не менее 6 символов");
-        m_regError->show();
-        return;
-    }
-
-    m_regError->hide();
-    m_regButton->setEnabled(false);
-    m_regButton->setText("Регистрация...");
-    m_isRegistration = true;
-
-    emit statusMessage("Регистрация...");
-    m_api->beginMailRegister(email, password, m_inviteHash);
+    emit statusMessage("Проверка пароля...");
+    m_api->confirmFullAuthPassword(m_authKey, password);
 }
 
 void AuthWidget::onConfirmCodeClicked()
@@ -351,7 +317,7 @@ void AuthWidget::onConfirmCodeClicked()
     m_codeButton->setText("Проверка...");
 
     emit statusMessage("Проверка кода...");
-    m_api->confirmMailCode(m_authKey, code);
+    m_api->confirmFullAuthCode(m_authKey, code, m_inviteHash);
 }
 
 void AuthWidget::onSetProfileClicked()
@@ -372,97 +338,100 @@ void AuthWidget::onSetProfileClicked()
     m_api->setProfile(name);
 }
 
-void AuthWidget::onSwitchToRegister()
+void AuthWidget::onBackToEmail()
 {
-    m_loginError->hide();
-    showScreen(RegisterScreen);
-}
-
-void AuthWidget::onSwitchToLogin()
-{
-    m_regError->hide();
-    showScreen(LoginScreen);
-}
-
-void AuthWidget::onBackToLogin()
-{
-    m_codeError->hide();
+    m_passwordInput->clear();
+    m_passwordError->hide();
     m_codeInput->clear();
-    showScreen(m_isRegistration ? RegisterScreen : LoginScreen);
+    m_codeError->hide();
+    showScreen(EmailScreen);
 }
 
 // ── API ответы ──
 
-void AuthWidget::onStartAuthFinished(bool success, const QString &pivotToken)
+void AuthWidget::onStartAuthFinished(bool success, const QJsonObject &response)
 {
-    Q_UNUSED(pivotToken)
     if (!success) {
-        m_loginError->setText("Не удалось подключиться к серверу");
-        m_loginError->show();
-        emit authError("Ошибка получения pivot-токена");
+        m_emailError->setText("Не удалось подключиться к серверу");
+        m_emailError->show();
+        emit authError("Ошибка подключения к серверу");
         return;
     }
 
-    // Pivot-токен получен, показываем форму логина
-    showScreen(LoginScreen);
+    // Проверяем, авторизован ли пользователь уже
+    int isAuthorized = response["is_authorized"].toInt();
+    if (isAuthorized == 1) {
+        // Уже авторизован — пропускаем аутентификацию
+        proceedAfterAuth();
+        return;
+    }
 
-    // Если есть сохранённые credentials, подставляем
+    // Показываем форму ввода почты
+    showScreen(EmailScreen);
+
+    // Если есть сохранённый email, подставляем
     QString savedEmail = m_session->loadEmail();
     if (!savedEmail.isEmpty()) {
-        m_loginEmail->setText(savedEmail);
+        m_emailInput->setText(savedEmail);
     }
 }
 
-void AuthWidget::onMailLoginFinished(bool success, const QJsonObject &response)
+void AuthWidget::onMailAuthBegun(bool success, const QString &authKey, const QJsonObject &authInfo)
 {
-    m_loginButton->setEnabled(true);
-    m_loginButton->setText("Войти");
-
-    if (!success) {
-        // Возможно, нужен код подтверждения
-        QString authKey = response["auth_key"].toString();
-        if (!authKey.isEmpty()) {
-            // Сервер требует подтверждение кода
-            m_authKey = authKey;
-            m_codeInfo->setText(QStringLiteral("Введите 6-значный код, отправленный на %1")
-                                .arg(m_loginEmail->text()));
-            showScreen(CodeScreen);
-            return;
-        }
-
-        m_loginError->setText("Неверный email или пароль");
-        m_loginError->show();
-        emit authError("Ошибка авторизации");
-        return;
-    }
-
-    // Успешный логин — сохраняем credentials
-    m_session->saveEmail(m_loginEmail->text().trimmed());
-    m_session->savePassword(m_loginPassword->text());
-
-    proceedAfterAuth();
-}
-
-void AuthWidget::onMailRegisterBegun(bool success, const QString &authKey)
-{
-    m_regButton->setEnabled(true);
-    m_regButton->setText("Зарегистрироваться");
+    m_emailButton->setEnabled(true);
+    m_emailButton->setText("Продолжить");
 
     if (!success || authKey.isEmpty()) {
-        m_regError->setText("Ошибка регистрации. Проверьте данные или попробуйте позже.");
-        m_regError->show();
-        emit authError("Ошибка начала регистрации");
+        m_emailError->setText("Ошибка. Проверьте email или попробуйте позже.");
+        m_emailError->show();
+        emit authError("Ошибка инициации аутентификации");
         return;
     }
 
-    // Код отправлен на почту
     m_authKey = authKey;
-    m_codeInfo->setText(QStringLiteral("Введите 6-значный код, отправленный на %1")
-                        .arg(m_regEmail->text()));
+
+    // Сохраняем email
+    m_session->saveEmail(m_emailInput->text().trimmed());
+
+    // Проверяем stage из auth_info — должен быть entering_password
+    QJsonObject data = authInfo["data"].toObject();
+    QString stage = data["stage"].toString();
+    QString mail = data["mail"].toString();
+
+    m_passwordInfo->setText(QStringLiteral("Введите пароль для %1").arg(mail));
+    showScreen(PasswordScreen);
+}
+
+void AuthWidget::onFullAuthPasswordConfirmed(bool success, const QString &authKey,
+                                              const QJsonObject &authInfo)
+{
+    m_passwordButton->setEnabled(true);
+    m_passwordButton->setText("Подтвердить");
+
+    if (!success) {
+        m_passwordError->setText("Неверный пароль. Попробуйте ещё раз.");
+        m_passwordError->show();
+        return;
+    }
+
+    // Обновляем auth_key (может измениться)
+    if (!authKey.isEmpty()) {
+        m_authKey = authKey;
+    }
+
+    // Сохраняем пароль
+    m_session->savePassword(m_passwordInput->text());
+
+    // Проверяем stage — должен быть entering_code
+    QJsonObject data = authInfo["data"].toObject();
+    QString mail = data["mail"].toString();
+
+    m_codeInfo->setText(QStringLiteral("Введите 6-значный код, отправленный на %1").arg(mail));
     showScreen(CodeScreen);
 }
 
-void AuthWidget::onMailCodeConfirmed(bool success, bool needProfile, const QJsonObject &response)
+void AuthWidget::onFullAuthCodeConfirmed(bool success, const QString &authToken,
+                                          bool needFillProfile, const QJsonObject &response)
 {
     Q_UNUSED(response)
     m_codeButton->setEnabled(true);
@@ -474,16 +443,10 @@ void AuthWidget::onMailCodeConfirmed(bool success, bool needProfile, const QJson
         return;
     }
 
-    // Код подтверждён — сохраняем credentials
-    if (m_isRegistration) {
-        m_session->saveEmail(m_regEmail->text().trimmed());
-        m_session->savePassword(m_regPassword->text());
-    } else {
-        m_session->saveEmail(m_loginEmail->text().trimmed());
-        m_session->savePassword(m_loginPassword->text());
-    }
+    // Сохраняем authentication_token
+    m_authToken = authToken;
 
-    if (needProfile) {
+    if (needFillProfile) {
         // Новый пользователь — нужно задать имя
         showScreen(ProfileScreen);
     } else {
@@ -507,8 +470,6 @@ void AuthWidget::onProfileSet(bool success)
 
 void AuthWidget::proceedAfterAuth()
 {
-    // Аутентификация завершена — нужно принять invite ссылку (для вступления в пространство)
-    // и войти в company. Этим занимается ChatWidget.
     emit authCompleted();
 }
 
